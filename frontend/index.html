@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AAPL Market Dashboard</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script defer src="/vendor/vue.js"></script>
+  <script defer src="/vendor/charts.js"></script>
+  <script defer src="/static/dashboard.js"></script>
+</head>
+<body>
+  <main id="app" v-cloak>
+    <header>
+      <div>
+        <p class="symbol">AAPL · Apple Inc.</p>
+        <h1>Market Dashboard</h1>
+      </div>
+      <div class="modes" aria-label="Data mode">
+        <button :aria-pressed="mode === 'sample'" @click="connect('sample')">Sample</button>
+        <button :aria-pressed="mode === 'live'" @click="connect('live')">Live</button>
+        <button :aria-pressed="mode === 'replay'" @click="connect('replay')">Replay</button>
+      </div>
+    </header>
+    <dl>
+      <div><dt>Source</dt><dd>{{ mode === 'sample' ? 'Synthetic CSV sample' : mode === 'replay' ? 'Yahoo Finance (recorded)' : 'Yahoo Finance' }}</dd></div>
+      <div><dt>Feed status</dt><dd role="status">{{ status }}</dd></div>
+      <div v-if="mode !== 'sample'"><dt>Data age</dt><dd>{{ age }}</dd></div>
+      <div v-if="mode !== 'sample'"><dt>Latest source time (UTC)</dt><dd>{{ utc(source) }}</dd></div>
+      <div v-if="mode !== 'sample'"><dt>Last receipt time (UTC)</dt><dd>{{ utc(receipt) }}</dd></div>
+      <div v-if="mode === 'replay'"><dt>Replay observation (UTC)</dt><dd>{{ replayTime }}</dd></div>
+    </dl>
+    <p class="connection"><button @click="checkConnection">Check connection</button>
+      <output>{{ connectionResult }}</output>
+    </p>
+    <form v-if="mode === 'replay'" class="replay-range" @submit.prevent="connect('replay')">
+      <label>From (UTC) <input type="datetime-local" v-model="replayStart"></label>
+      <label>To (UTC) <input type="datetime-local" v-model="replayEnd"></label>
+      <button>Play range</button>
+    </form>
+    <section aria-label="Price and volume" class="panel">
+      <div class="panel-header">
+        <h2>1-minute candles</h2>
+        <span>{{ candleLabel }}</span>
+      </div>
+      <div class="chart-wrap">
+        <div ref="chartElement" class="chart" aria-label="AAPL price and volume chart"></div>
+        <p v-if="!count" class="empty">Waiting for market observations</p>
+      </div>
+      <div v-if="candles.length" class="inspection">
+        <label>Inspect candle
+          <select v-model="selectedTime">
+            <option :value="null">Latest</option>
+            <option v-for="candle in candles" :key="candle.time" :value="candle.time">{{ utc(candle.time * 1000) }}</option>
+          </select>
+        </label>
+        <output v-if="selected">{{ utc(selected.time * 1000) }} · Open {{ selected.open }} · High {{ selected.high }} · Low {{ selected.low }} · Close {{ selected.close }} · Volume {{ selected.volume ?? 'unavailable' }}</output>
+      </div>
+      <footer>
+        <span>{{ volumeLabel }}</span>
+        <a href="https://www.tradingview.com/">TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</a>
+      </footer>
+    </section>
+    <p v-if="mode === 'live'" class="note">The first minute and quote coverage may be partial. Live volume is unavailable until its meaning is verified.</p>
+  </main>
+</body>
+</html>

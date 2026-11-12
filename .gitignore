@@ -1,0 +1,7 @@
+.deps/
+.venv/
+.pnpm-store/
+__pycache__/
+data/
+node_modules/
+dist/

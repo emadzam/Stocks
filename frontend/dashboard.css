@@ -50,3 +50,6 @@ select { font: inherit; margin-left: 6px; }
 .note { color: #a6b7cb; margin-top: 12px; }
 .replay-range { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
 .replay-range input { font: inherit; }
+.duration { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.duration label { display: grid; gap: 4px; font-size: .875rem; }
+.duration input { font: inherit; width: 7em; padding: 6px; }

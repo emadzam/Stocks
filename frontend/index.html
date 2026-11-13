@@ -40,7 +40,13 @@
     </form>
     <section aria-label="Price and volume" class="panel">
       <div class="panel-header">
-        <h2>1-minute candles</h2>
+        <h2>{{ durationLabel }}</h2>
+        <form class="duration" @submit.prevent="applyDuration">
+          <label>Candle duration (minutes)
+            <input type="number" min="1" max="1440" step="1" required v-model.number="draftMinutes">
+          </label>
+          <button>Apply</button>
+        </form>
         <span>{{ candleLabel }}</span>
       </div>
       <div class="chart-wrap">
@@ -54,7 +60,7 @@
             <option v-for="candle in candles" :key="candle.time" :value="candle.time">{{ utc(candle.time * 1000) }}</option>
           </select>
         </label>
-        <output v-if="selected">{{ utc(selected.time * 1000) }} · Open {{ selected.open }} · High {{ selected.high }} · Low {{ selected.low }} · Close {{ selected.close }} · Volume {{ selected.volume ?? 'unavailable' }}</output>
+        <output v-if="selected">{{ utc(selected.time * 1000) }} · Open {{ selected.open }} · High {{ selected.high }} · Low {{ selected.low }} · Close {{ selected.close }} · Volume {{ selected.volume ?? 'unavailable' }}<template v-if="minutes > 1"> · {{ selected.observedMinutes }}/{{ minutes }} minutes observed</template></output>
       </div>
       <footer>
         <span>{{ volumeLabel }}</span>

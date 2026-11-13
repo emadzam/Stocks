@@ -10,6 +10,9 @@ createApp({
     const connectionResult = ref("");
     const candles = ref([]);
     const selectedTime = ref(null);
+    const minutes = ref(1);
+    const draftMinutes = ref(1);
+    const durationLabel = computed(() => `${minutes.value}-minute candles`);
     const replayTime = ref("—");
     const replayStart = ref("");
     const replayEnd = ref("");
@@ -18,6 +21,8 @@ createApp({
     const count = ref(0);
     let chart, price, volume, socket, retry, clock;
     let generation = 0;
+    let minuteRows = [];
+    let chartTime = 0;
 
     const utc = (milliseconds) => milliseconds == null ? "—" :
       new Date(milliseconds).toISOString().replace(".000Z", "Z");
@@ -56,7 +61,39 @@ createApp({
       ? `Observed volume · ${latest.value.volume.toLocaleString()} shares`
       : "Volume unavailable for latest candle");
 
-    function draw(rows) {
+    function aggregateCandles() {
+      if (minutes.value === 1) return minuteRows;
+      const seconds = minutes.value * 60;
+      const groups = new Map();
+      for (const candle of minuteRows) {
+        const day = Math.floor(candle.time / 86400) * 86400;
+        const time = day + Math.floor((candle.time - day) / seconds) * seconds;
+        const group = groups.get(time);
+        if (!group) {
+          groups.set(time, { ...candle, time, observedMinutes: 1,
+            complete: Math.min(time + seconds, day + 86400) <= chartTime });
+          continue;
+        }
+        group.high = Math.max(group.high, candle.high);
+        group.low = Math.min(group.low, candle.low);
+        group.close = candle.close;
+        group.volume = group.volume == null || candle.volume == null
+          ? null : group.volume + candle.volume;
+        group.observedMinutes++;
+      }
+      return [...groups.values()];
+    }
+
+    function applyDuration() {
+      if (!Number.isInteger(draftMinutes.value) || draftMinutes.value < 1 ||
+          draftMinutes.value > 1440 || minutes.value === draftMinutes.value) return;
+      minutes.value = draftMinutes.value;
+      selectedTime.value = null;
+      draw(true);
+    }
+
+    function draw(fit = false) {
+      const rows = aggregateCandles();
       const first = !count.value;
       candles.value = rows;
       latest.value = rows.at(-1) ?? null;
@@ -66,7 +103,7 @@ createApp({
       volume.setData(rows.map(({ time, volume, open, close }) => volume == null
         ? { time }
         : { time, value: volume, color: close >= open ? "#21876d" : "#a4515d" }));
-      if (first && rows.length) chart.timeScale().fitContent();
+      if ((first || fit) && rows.length) chart.timeScale().fitContent();
     }
 
     async function connect(nextMode) {
@@ -81,14 +118,17 @@ createApp({
       receipt.value = null;
       selectedTime.value = null;
       replayTime.value = "—";
-      draw([]);
+      minuteRows = [];
+      draw();
       if (nextMode === "sample") {
         try {
           const response = await fetch("/api/history");
           if (!response.ok) throw new Error("Sample request failed");
           const rows = await response.json();
           if (request !== generation) return;
-          draw(rows.map(row => ({ ...row, time: Date.parse(row.timestamp) / 1000, complete: true })));
+          minuteRows = rows.map(row => ({ ...row, time: Date.parse(row.timestamp) / 1000, complete: true }));
+          chartTime = (minuteRows.at(-1)?.time ?? 0) + 60;
+          draw();
           status.value = "Synthetic sample";
         } catch {
           if (request === generation) status.value = "Sample unavailable";
@@ -116,7 +156,9 @@ createApp({
         source.value = update.source_ms;
         receipt.value = update.received_ms;
         if (update.replay_ms !== null) replayTime.value = new Date(update.replay_ms).toISOString();
-        draw(update.candles);
+        minuteRows = update.candles;
+        chartTime = (nextMode === "replay" ? update.received_ms : update.server_ms) / 1000;
+        draw();
       };
       connection.onclose = () => {
         if (socket !== connection ||
@@ -158,6 +200,7 @@ createApp({
 
     return { chartElement, mode, status, age, replayTime, candleLabel, volumeLabel,
       count, connect, source, receipt, utc, candles, selected, selectedTime,
-      checkConnection, connectionResult, replayStart, replayEnd };
+      checkConnection, connectionResult, replayStart, replayEnd,
+      minutes, draftMinutes, durationLabel, applyDuration };
   },
 }).mount("#app");

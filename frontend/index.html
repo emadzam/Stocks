@@ -68,6 +68,182 @@
       </footer>
     </section>
     <p v-if="mode === 'live'" class="note">The first minute and quote coverage may be partial. Live volume is unavailable until its meaning is verified.</p>
+    <section class="panel strategy" aria-label="Recorded cutoff scan">
+      <h2>Recorded cutoff scan</h2>
+      <p class="note">Freeze the two one-minute bars immediately before one cutoff for four or five tickers. Missing minutes stay empty. Each saved image is independent of Replay.</p>
+      <form class="strategy-controls" @submit.prevent="createScan">
+        <label>Scan tickers <input class="ticker-input" v-model="scanTickers" :disabled="scanLoading" required></label>
+        <label>Recorded cutoff (UTC) <input type="datetime-local" v-model="scanCutoff" :disabled="scanLoading" required></label>
+        <button :disabled="scanBusy || agentsBusy || scanLoading">{{ scanBusy ? 'Saving…' : 'Save cutoff scan' }}</button>
+      </form>
+      <p role="status">{{ scanStatus }}</p>
+      <template v-if="scanResult">
+        <p>Scan ID {{ scanResult.id }} · Cutoff {{ scanResult.settings.cutoff }}</p>
+        <a :href="'/api/scans/' + scanResult.id" target="_blank">Open saved manifest</a>
+        <p class="note">Agent selection requires two complete, non-stale bars with a rising close. Rank by percentage increase, then ticker alphabetically. Decisions read rules before assessing the original chart.</p>
+        <form class="strategy-controls" @submit.prevent="runScanAgents(false)">
+          <label>Candidate limit <input type="number" min="1" max="5" step="1" v-model.number="candidateLimit" required></label>
+          <label>Interval (seconds) <input type="number" min="0.01" max="86400" step="0.01" v-model.number="sessionInterval" required></label>
+          <label>Maximum cycles <input type="number" min="1" max="100" step="1" v-model.number="maximumCycles" required></label>
+          <label>Session call limit <input type="number" min="1" max="1000" step="1" v-model.number="sessionCallLimit" required></label>
+          <button type="button" @click="runScanAgents(true)" :disabled="agentsBusy || scanBusy">Run once</button>
+          <button :disabled="agentsBusy || scanBusy">Start</button>
+          <button type="button" @click="stopSession" :disabled="!agentsBusy || sessionState?.stop_requested">Stop</button>
+        </form>
+        <p role="status">{{ agentsStatus }}</p>
+        <div v-if="sessionState">
+          <p>Cycles {{ sessionState.cycles_completed }}/{{ sessionState.options.maximum_cycles }} · Model requests {{ sessionState.calls_started }}/{{ sessionState.options.call_limit }} (includes Decision API) · Completed assessments {{ sessionState.assessments?.length ?? 0 }}</p>
+          <p>{{ sessionState.reason }}</p>
+          <details><summary>Read-only activity log</summary>
+            <label>Activity category <select aria-label="Activity category" v-model="activityCategory">
+              <option value="all">All activity</option><option value="scanner_evidence">Scanner evidence</option>
+              <option value="tool_result">Tool results</option><option value="late">Late</option>
+              <option value="failed">Failed</option><option value="duplicate">Duplicate</option>
+              <option value="blocked">Blocked work</option>
+            </select></label>
+            <article v-for="row in filteredActivity" :key="row.id" class="chat-turn">
+              <strong>{{ row.kind }} · Cycle {{ row.cycle }} · {{ utc(row.at_ms) }}</strong>
+              <p v-if="row.capture_id">Capture {{ row.capture_id }}</p>
+              <pre class="review-result">{{ JSON.stringify(row.data, null, 2) }}</pre>
+            </article>
+          </details>
+        </div>
+        <p v-if="agentsResult?.status === 'complete' && !agentsResult.candidates.length">No candidates selected.</p>
+        <pre v-if="agentsResult?.error" class="review-result">{{ JSON.stringify(agentsResult.error, null, 2) }}</pre>
+        <details v-if="agentsResult"><summary>Scanner tool results</summary><pre class="review-result">{{ JSON.stringify(agentsResult.scanner_tool_results, null, 2) }}</pre></details>
+        <button v-if="scanResult.captures.some(capture => !capture.image_ready)" @click="saveScanImages" :disabled="scanBusy">Finish saving images</button>
+        <article class="scan-capture" v-for="capture in scanResult.captures" :key="capture.id">
+          <h3>{{ capture.symbol }} · {{ capture.synthetic ? 'SYNTHETIC TEST DATA' : capture.dataset }}</h3>
+          <p>Capture ID {{ capture.id }}</p>
+          <p>{{ capture.latest_source_ms === null ? 'MISSING recordings' : capture.stale_at_cutoff ? 'STALE at cutoff' : 'Recent observation at cutoff' }} · Source age {{ capture.source_age_seconds_at_cutoff ?? 'unknown' }} seconds</p>
+          <p v-if="capture.missing_bar_times.length">MISSING {{ capture.missing_bar_times.map(time => utc(time * 1000)).join(', ') }}</p>
+          <div class="table-scroll"><table>
+            <thead><tr><th>Bar time (UTC)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Evidence</th></tr></thead>
+            <tbody><tr v-for="bar in capture.bars" :key="bar.time">
+              <td>{{ utc(bar.time * 1000) }}</td><td>{{ bar.open ?? '—' }}</td><td>{{ bar.high ?? '—' }}</td>
+              <td>{{ bar.low ?? '—' }}</td><td>{{ bar.close ?? '—' }}</td><td>{{ bar.volume ?? 'unknown' }}</td>
+              <td>{{ bar.missing ? 'MISSING' : bar.observation_count + ' observations' }}</td>
+            </tr></tbody>
+          </table></div>
+          <p class="note">{{ capture.coverage }}</p>
+          <div class="capture-review">
+          <a v-if="capture.image_ready" :href="capture.image_url" target="_blank"><img :src="capture.image_url" :alt="capture.symbol + ' saved cutoff chart'" class="scan-image"></a>
+          <div v-if="candidateFor(capture.id)" class="capture-decision">
+            <h4>Decision Agent · {{ candidateFor(capture.id).status }}</h4>
+            <p>{{ candidateFor(capture.id).observation }}</p>
+            <p v-if="candidateFor(capture.id).chart_time">Chart time (UTC) {{ utc(candidateFor(capture.id).chart_time * 1000) }}</p>
+            <p v-if="candidateFor(capture.id).result?.ok">
+              Returned choice {{ candidateFor(capture.id).result.decision.action.toUpperCase() }} ·
+              Probability {{ candidateFor(capture.id).result.decision.probabilities?.[candidateFor(capture.id).result.decision.action] ?? 'unavailable' }}
+            </p>
+            <p v-if="candidateFor(capture.id).result?.decision">All probabilities {{ JSON.stringify(candidateFor(capture.id).result.decision.probabilities ?? 'unavailable') }}</p>
+            <p>{{ candidateFor(capture.id).explanation }}</p>
+            <pre v-if="candidateFor(capture.id).error" class="review-result">{{ JSON.stringify(candidateFor(capture.id).error, null, 2) }}</pre>
+            <div v-for="(step, index) in candidateFor(capture.id).tool_results" :key="index">
+              <strong>{{ step.tool }}</strong>
+              <pre class="review-result">{{ JSON.stringify(step.result, null, 2) }}</pre>
+            </div>
+          </div>
+          </div>
+        </article>
+      </template>
+    </section>
+    <section class="panel strategy" aria-label="Read-only chart assessment">
+      <h2>Read-only chart assessment</h2>
+      <p class="note">Capture the displayed market chart and its candle values for a new assessment. This uses a backend OpenAI connection and cannot place trades.</p>
+      <button @click="assessSnapshot" :disabled="reviewBusy || !count">{{ reviewBusy ? 'Assessing…' : 'Capture and assess chart' }}</button>
+      <p role="status">{{ reviewStatus }}</p>
+      <pre v-if="reviewResult" class="review-result">{{ JSON.stringify(reviewResult, null, 2) }}</pre>
+      <div class="panel-header"><h3>Chart chat</h3>
+        <button @click="startNewChat" :disabled="reviewBusy">New chat</button>
+      </div>
+      <p class="note">History is saved in this backend's SQLite database. This browser remembers the active conversation across refreshes. New chat starts separate history.</p>
+      <div class="chat-history" aria-label="Conversation history">
+        <article v-for="turn in chatTurns" :key="turn.id" class="chat-turn">
+          <p><strong>You</strong> · {{ turn.question }}</p>
+          <template v-if="turn.result">
+            <p class="chat-explanation">{{ turn.result.explanation ?? turn.result.error?.message }}</p>
+            <p v-if="turn.result.comparison">{{ turn.result.comparison.message }}</p>
+            <div v-if="turn.result.current_assessment?.ok" class="assessment-comparison">
+              <div v-for="(assessment, index) in [turn.result.previous_assessment, turn.result.current_assessment]" :key="index">
+                <template v-if="assessment">
+                  <strong>{{ index === 0 ? 'Earlier assessment' : 'New assessment' }}</strong>
+                  <p>Chart time (UTC) {{ utc(assessment.chart_time * 1000) }}</p>
+                  <p>Choice {{ assessment.decision.action }}</p>
+                  <p>Probabilities {{ assessment.decision.probabilities ? JSON.stringify(assessment.decision.probabilities) : 'unavailable' }}</p>
+                </template>
+              </div>
+            </div>
+            <details><summary>Actual tool results</summary>
+              <pre class="review-result">{{ JSON.stringify(turn.result.tool_results, null, 2) }}</pre>
+            </details>
+          </template>
+          <p v-else>Response pending. Refresh after it finishes.</p>
+        </article>
+      </div>
+      <form @submit.prevent="sendChat" class="chat-form">
+        <label>Message <textarea v-model="chatQuestion" required maxlength="4000" rows="3"></textarea></label>
+        <button :disabled="reviewBusy || !count || !conversationId">Send</button>
+      </form>
+      <p role="status">{{ chatStatus }}</p>
+    </section>
+    <section class="panel strategy" aria-label="SMA simulated trading">
+      <h2>SMA strategy and simulated account</h2>
+      <form class="strategy-controls" @submit.prevent="runStrategy">
+        <label>History
+          <select aria-label="History" v-model="strategySource">
+            <option value="recorded">Recorded AAPL · completed 1-minute candles</option>
+            <option value="recorded_demo">Recorded AAPL demo · fixed historical sample</option>
+            <option value="sample">Synthetic strategy sample</option>
+          </select>
+        </label>
+        <label>Short SMA <input type="number" min="1" max="499" step="1" required v-model.number="shortWindow"></label>
+        <label>Long SMA <input type="number" min="2" max="500" step="1" required v-model.number="longWindow"></label>
+        <label>Starting cash ($) <input type="number" min="0.01" max="100000000" step="0.01" required v-model.number="startingCash"></label>
+        <button :disabled="strategyBusy">{{ strategyBusy ? 'Running…' : 'Run backtest' }}</button>
+      </form>
+      <p role="status">{{ strategyStatus }}</p>
+      <p class="note">Long-only simulation. Confirmed crossovers place orders at candle close. Buys use available cash for whole shares; sells close the position. Fills use the next available completed candle's open with zero fees and slippage. Unfinished candles are excluded.</p>
+      <div ref="strategyChartElement" class="chart" aria-label="SMA crossover chart"></div>
+      <p class="note">Short SMA is blue. Long SMA is orange. Buy and sell markers show confirmed crossovers.</p>
+      <template v-if="strategyResult">
+        <p>{{ strategyResult.source === 'sample' ? 'Synthetic strategy sample' : 'Recorded AAPL snapshot' }} · {{ strategyResult.candles.length }} completed candles · Saved run {{ strategyResult.id }}</p>
+        <dl v-if="strategyResult.summary">
+          <div><dt>Cash</dt><dd>{{ money(strategyResult.summary.cash) }}</dd></div>
+          <div><dt>Shares</dt><dd>{{ strategyResult.summary.shares }}</dd></div>
+          <div><dt>Account equity</dt><dd>{{ money(strategyResult.summary.equity) }}</dd></div>
+          <div><dt>Realized P&amp;L</dt><dd>{{ money(strategyResult.summary.realized) }}</dd></div>
+          <div><dt>Unrealized P&amp;L</dt><dd>{{ money(strategyResult.summary.unrealized) }}</dd></div>
+          <div><dt>Return</dt><dd>{{ strategyResult.return_percent.toFixed(2) }}%</dd></div>
+          <div><dt>Maximum drawdown</dt><dd>{{ strategyResult.max_drawdown_percent.toFixed(2) }}%</dd></div>
+        </dl>
+        <h3>Orders and fills</h3>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Order</th><th>Signal bar start (UTC)</th><th>Side</th><th>Status</th><th>Shares</th><th>Fill time (UTC)</th><th>Fill price</th><th>Reason</th></tr></thead>
+          <tbody><tr v-for="order in strategyResult.orders" :key="order.id">
+            <td>{{ order.id }}</td><td>{{ utc(order.time * 1000) }}</td><td>{{ order.side }}</td>
+            <td>{{ order.status }}</td><td>{{ order.quantity ?? '—' }}</td>
+            <td>{{ fillFor(order.id) ? utc(fillFor(order.id).time * 1000) : '—' }}</td>
+            <td>{{ fillFor(order.id) ? money(fillFor(order.id).price) : '—' }}</td><td>{{ order.reason }}</td>
+          </tr></tbody>
+        </table></div>
+        <p v-if="!strategyResult.orders.length">No crossovers in this history with these windows.</p>
+        <details><summary>Account and indicator history</summary>
+          <div class="table-scroll"><table>
+            <thead><tr><th>Candle start (UTC)</th><th>Short SMA</th><th>Long SMA</th><th>Signal</th><th>Cash</th><th>Shares</th><th>Price</th><th>Realized</th><th>Unrealized</th><th>Equity</th></tr></thead>
+            <tbody><tr v-for="(row, index) in strategyResult.history" :key="row.time">
+              <td>{{ utc(row.time * 1000) }}</td>
+              <td>{{ strategyResult.indicators[index].short?.toFixed(4) ?? 'Warm-up' }}</td>
+              <td>{{ strategyResult.indicators[index].long?.toFixed(4) ?? 'Warm-up' }}</td>
+              <td>{{ strategyResult.indicators[index].signal ?? 'hold' }}</td>
+              <td>{{ money(row.cash) }}</td><td>{{ row.shares }}</td><td>{{ money(row.price) }}</td>
+              <td>{{ money(row.realized) }}</td><td>{{ money(row.unrealized) }}</td><td>{{ money(row.equity) }}</td>
+            </tr></tbody>
+          </table></div>
+        </details>
+        <p class="note">Valuations use each completed candle's close. Recorded history uses observations received by each minute's close and excludes later corrections. It is limited to the latest 240 stored minutes and may contain gaps. Results depend on the selected period and fill assumptions and do not establish future performance.</p>
+      </template>
+    </section>
   </main>
 </body>
 </html>

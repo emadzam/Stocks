@@ -1,0 +1,84 @@
+name: Project checks
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt
+      - run: npm install
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: python -m unittest -v
+      - name: Browser checks
+        env:
+          MARKET_OFFLINE: '1'
+          MARKET_DB: data/browser-test.sqlite3
+          OPENAI_API_KEY: ''
+        run: |
+          python -m tests.seed_browser
+          python -m uvicorn app:app --port 18766 > /tmp/stocks-server.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18766/api/health && break
+            sleep 1
+          done
+          node tests/browser.cjs
+          node tests/part2.cjs
+          node tests/review.cjs
+      - name: Conversation browser checks (mock provider)
+        run: |
+          python -m tests.chat_server > /tmp/stocks-chat.log 2>&1 &
+          chat_pid=$!
+          trap 'kill "$chat_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18771/api/health && break
+            sleep 1
+          done
+          node tests/chat_history.cjs
+          kill "$chat_pid"
+          wait "$chat_pid" || true
+          python -m tests.chat_server > /tmp/stocks-chat-restart.log 2>&1 &
+          chat_pid=$!
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18771/api/health && break
+            sleep 1
+          done
+          CHAT_TEST_PHASE=restart node tests/chat_history.cjs
+      - name: Recorded cutoff scan (synthetic evidence)
+        env:
+          MARKET_OFFLINE: '1'
+          MARKET_DB: data/scan-test.sqlite3
+          MARKET_SYNTHETIC: '1'
+          MARKET_DATA_LABEL: SYNTHETIC TEST DATA - cutoff verification
+          OPENAI_API_KEY: ''
+        run: |
+          python -m tests.scan_fixture
+          python -m uvicorn app:app --port 18772 > /tmp/stocks-scan.log 2>&1 &
+          scan_pid=$!
+          trap 'kill "$scan_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18772/api/health && break
+            sleep 1
+          done
+          node tests/scan.cjs
+      - name: Scanner and Decision Agents (mock provider)
+        env:
+          TEST_DUPLICATE_DELIVERY: '1'
+          TEST_RESPONSE_DELAY: '1'
+        run: |
+          python -m tests.scan_fixture
+          python -m tests.scanner_server > /tmp/stocks-scanner-agents.log 2>&1 &
+          scanner_pid=$!
+          trap 'kill "$scanner_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18774/api/health && break
+            sleep 1
+          done
+          node tests/scanner.cjs
+          node tests/sessions.cjs

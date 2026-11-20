@@ -97,29 +97,20 @@ class Market:
         """, (SYMBOL, start, start + INTERVAL)).fetchall()
         if not rows:
             return
-        prices, sizes, payloads = zip(*rows)
-        totals = [session_volume(payload) for payload in payloads]
-        if any(total is not None for total in totals):
-            baseline = self.db.execute("""
-                SELECT payload FROM observations
-                WHERE symbol = ? AND source_ms >= ? AND source_ms < ?
-                ORDER BY source_ms DESC, revision DESC LIMIT 1
-            """, (SYMBOL, start - INTERVAL, start)).fetchone()
-            sequence = [session_volume(baseline[0]) if baseline else None, *totals]
-            if None in sequence or any(a > b for a, b in zip(sequence, sequence[1:])):
-                volume = None
-            else:
-                volume = sequence[-1] - sequence[0]
-        else:
-            volume = None if None in sizes else sum(sizes)
+        baseline = self.db.execute("""
+            SELECT payload FROM observations
+            WHERE symbol = ? AND source_ms >= ? AND source_ms < ?
+            ORDER BY source_ms DESC, revision DESC LIMIT 1
+        """, (SYMBOL, start - INTERVAL, start)).fetchone()
+        values = aggregate_candle(rows, baseline[0] if baseline else None)
         self.db.execute("""
             INSERT INTO candles VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(symbol, start_ms) DO UPDATE SET
                 open = excluded.open, high = excluded.high, low = excluded.low,
                 close = excluded.close, volume = excluded.volume,
                 complete = MAX(candles.complete, excluded.complete)
-        """, (SYMBOL, start, prices[0], max(prices), min(prices), prices[-1],
-              volume, int(start + INTERVAL <= received_ms)))
+        """, (SYMBOL, start, values["open"], values["high"], values["low"], values["close"],
+              values["volume"], int(start + INTERVAL <= received_ms)))
 
     def candles(self):
         rows = self.db.execute("""
@@ -148,3 +139,19 @@ def session_volume(payload):
         return total if total >= 0 else None
     except (KeyError, TypeError, ValueError, OverflowError):
         return None
+
+
+def aggregate_candle(rows, baseline_payload=None):
+    """Aggregate source-ordered latest observations using shared volume rules."""
+    prices, sizes, payloads = zip(*rows)
+    totals = [session_volume(payload) for payload in payloads]
+    if any(total is not None for total in totals):
+        sequence = [session_volume(baseline_payload) if baseline_payload else None, *totals]
+        if None in sequence or any(a > b for a, b in zip(sequence, sequence[1:])):
+            volume = None
+        else:
+            volume = sequence[-1] - sequence[0]
+    else:
+        volume = None if None in sizes else sum(sizes)
+    return {"open": prices[0], "high": max(prices), "low": min(prices),
+            "close": prices[-1], "volume": volume}

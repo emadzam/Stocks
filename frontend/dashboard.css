@@ -53,3 +53,23 @@ select { font: inherit; margin-left: 6px; }
 .duration { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
 .duration label { display: grid; gap: 4px; font-size: .875rem; }
 .duration input { font: inherit; width: 7em; padding: 6px; }
+.strategy { margin-top: 24px; padding: 16px; }
+.strategy-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+.strategy-controls label { display: grid; gap: 4px; }
+.strategy-controls input { width: 8em; font: inherit; padding: 6px; }
+.strategy-controls select { margin: 0; max-width: 100%; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+th, td { padding: 8px; text-align: left; border-bottom: 1px solid #26364a; white-space: nowrap; }
+.review-result { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .875rem; }
+.chat-turn { border-top: 1px solid #26364a; padding: 14px 0; }
+.chat-explanation { white-space: pre-wrap; margin: 10px 0; }
+.assessment-comparison { display: flex; flex-wrap: wrap; gap: 24px; margin: 12px 0; }
+.chat-form label { display: grid; gap: 6px; }
+.chat-form textarea { font: inherit; padding: 8px; resize: vertical; }
+.chat-form button { margin-top: 8px; }
+.scan-capture { border-top: 1px solid #26364a; margin-top: 16px; padding-top: 12px; overflow-wrap: anywhere; }
+.scan-image { display: block; width: 100%; max-width: 1000px; margin-top: 12px; }
+.strategy-controls .ticker-input { width: 22em; max-width: 90vw; }
+.capture-review { display: flex; gap: 16px; flex-wrap: wrap; align-items: start; }
+.capture-review > a, .capture-decision { flex: 1 1 360px; min-width: 0; }

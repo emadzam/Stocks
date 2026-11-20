@@ -84,4 +84,4 @@ the synthetic SMA reference, orders/fills, account/indicator history, and the
 recorded AAPL backtest. API retrieval matches the saved result, the browser
 reported no JavaScript errors, and the encoded duration was verified.
 
-The remote workflow result will be recorded after the final push.
+The submitted source commit's remote workflow result is linked in report.md.

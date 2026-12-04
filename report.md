@@ -1,67 +1,54 @@
-# Part 4.2 — Indicators, Simulated Trading, and Backtesting
+# Part 4.3 — AI-Assisted Trading and Interaction
 
 ## What I built
 
-I added two simple moving averages to my AAPL workstation. I can choose the
-short and long windows, and the chart shows both SMA lines and their crossover
-markers. I used windows of 2 and 3 for the class example.
+For this part, I added AI features to my market workstation. I kept the Vue frontend, FastAPI backend, SQLite database, and SMA strategy from Part 2. All trading in my application is simulated.
 
-I connected the crossovers to a long-only simulated account. An upward crossover
-creates a buy order, and a downward crossover creates a sell order. The dashboard
-shows orders, fills, cash, shares, equity, and realized and unrealized profit or
-loss. Each backtest starts with its own cash balance, and the results are saved
-in SQLite with a run ID.
+My Decision API sends the chart image, candle values, SMA calculations, and simulated account information to the model. It returns a buy, sell, hold, or wait choice, an explanation, limitations, and probabilities when available. My backend checks the response before it can create an order.
 
-## My design choices
+The paper bot combines the AI choice with my SMA crossover strategy. A buy requires an upward crossover and no current shares. A sell requires a downward crossover and an existing position. If they disagree, or the response is invalid, the bot skips the action. Orders fill at the next available completed candle's opening price, using whole shares and zero fees or slippage. The dashboard shows the decision, the action taken or skipped, and the resulting account.
 
-I confirm signals only after a candle closes. The first values stay unavailable
-until there are enough completed candles. Equal averages keep their previous
-side, so a tie does not create another crossover.
+## Chat, vision, and voice
 
-For simulated execution, I fill an order at the next available candle's opening
-price. Buys use the available cash for whole shares, and sells close the
-position. I assume zero fees, zero slippage, and enough liquidity. A signal on
-the last candle stays pending if there is no next candle. I label the signal
-timestamp as the signal bar's start, while the signal is confirmed at its close.
+I connected a chat panel to the OpenAI Agents SDK. The agent reuses my rule lookup and chart assessment functions as tools. It can explain the rules or assess the chart currently on screen. Sending a message captures the chart image and its candle data together. The vision model receives the image with the numerical context so its assessment refers to the same snapshot.
 
-For recorded AAPL backtests, I rebuild each minute using only observations
-received by that minute's closing boundary. Corrections received afterward
-cannot change an earlier decision. The synthetic sample is labeled separately.
+The chat shows the answer and an expandable record of actual tool results, including errors. The chart card uses the same returned choice and probability. A delayed response for another snapshot cannot replace the current chart result. If I ask an unclear question like “Should I wait?”, the assistant explains WAIT and asks whether I want a new assessment.
+
+I also added two-way voice through OpenAI's Realtime API. Voice receives the chart values, rules, and account information from the start of the call. It cannot place orders, and I reconnect when I want it to receive a newer chart. The API key stays in the backend's ignored `.env` file.
+
+## History and scanner controls
+
+Chat history and tool results are stored in SQLite. The browser remembers the conversation ID, so completed messages survive a refresh or backend restart. The agent can compare assessments for the same ticker and data mode. New chat starts separate history and clears the old assessment display.
+
+My Scanner Agent reads saved watchlist observations. It selects complete, non-stale charts with rising closes, ranked by percentage increase and then ticker, with a default limit of three. The backend checks each selection and passes the original saved image to a Decision Agent. That agent reads the rules before assessing it. Selection does not automatically mean buy.
+
+Run once, Start, and Stop control these scans. The defaults are 60 seconds between completed cycles, five maximum cycles, and 20 model calls, including Decision API calls. Cycles run one at a time. The activity log separates late, failed, and duplicate results and keeps one completed assessment per candidate per cycle.
 
 ## What I checked
 
-- I compared both SMAs with pandas rolling averages and the hand example from
-  class. The upward crossover had averages of 16 and 13, and the downward
-  crossover had averages of 4 and 9.
-- Batch and incremental calculations matched, including warm-up gaps and ties.
-  An unfinished candle did not produce a confirmed signal.
-- In a known accounting test, buying 10 shares at $100 and selling them at $110
-  changed $1,000 into $1,100, with $100 realized profit and no shares left.
-  I also checked that cash plus position value equals account equity.
-- All 19 Python tests passed. Browser checks passed for the chart, account
-  history, input validation, and retrieval of saved results.
-- GitHub Actions runs the automated checks on pushes and pull requests.
-  The final workflow result is linked below.
+I checked invalid responses, unavailable services, unfinished candles, repeated requests, microphone denial, and stopping while a response was running. The controlled tests confirmed that duplicate deliveries did not create extra assessments and that no new calls started after Stop or the call limit.
 
-## Results and limitations
+I also tested real model connections. In one sample-chart test, the model returned BUY and incorrectly described a crossover. My computed SMA signal did not confirm it, so the application skipped the order. The account stayed at $1,000 with zero shares. This showed why I needed application checks in addition to the model's explanation.
 
-The recorded run shown in my demo used 136 completed candles and 61 fills.
-Starting with $1,000, it ended with about $1,000.50 in equity, including an open
-position of two shares. I included that fixed historical sample in the project
-so the result can be reproduced offline. New recorded runs use at most
-240 stored minutes. There are gaps, and the next available bar supplies the
-simulated fill. The synthetic sample is useful for checking the calculations,
-and its result should be interpreted as a test example.
+In a real chat comparison using recorded AAPL data, the first assessment was WAIT with probability 0.5 at 22:31 UTC. After displaying a later snapshot, it returned SELL with probability 0.7 at 22:33 UTC. The earlier result was available to the agent, both chart times appeared, and the probabilities matched the tool results and chart display.
 
-The results depend on the selected period and my execution assumptions. Fees,
-slippage, limited liquidity, and a larger dataset could change the outcome.
-This backtest does not establish future trading performance.
+The real voice connection returned an account-grounded reply. The automated audio test used a synthetic microphone, and my screen recording also captured a real spoken question and the assistant's English reply. It correctly reported $1,000 cash, zero shares, and no realized or unrealized gains. Voice initially answered in Spanish, so I changed its instructions to default to English and confirmed the change after reconnecting.
 
-## Links
+## Limitations
+
+The scanner WAIT, empty-list, slow-response, and duplicate-delivery tests used clearly labeled synthetic evidence and mocked providers. The real chat, vision, paper-decision, and voice checks were separate. I have not verified a real scanner session. Model explanations can still be wrong, and probabilities are not calibrated forecasts. Voice context stays fixed during each call, and simulated fills assume no fees or slippage.
+
+I verified the submitted source in a separate clean checkout with no API key or existing database. All 24 Python tests passed. The browser checks also passed for charts, account calculations, saved results, and the missing-key response. I reused the installed Python environment and installed the declared frontend dependencies in that checkout. The automated GitHub workflow is linked below.
+
+## Repository and evidence
 
 - [GitHub repository](https://github.com/emadzam/Stocks)
-- [Submitted source commit `695d740`](https://github.com/emadzam/Stocks/commit/695d74081611942afa00e30c07da59a32e3114e5)
-- [Design notes](https://github.com/emadzam/Stocks/blob/695d74081611942afa00e30c07da59a32e3114e5/docs/design-pipeline.md)
-- [Part 4.2 verification](https://github.com/emadzam/Stocks/blob/695d74081611942afa00e30c07da59a32e3114e5/docs/part2-verification.md)
-- [Automated checks for this source version](https://github.com/emadzam/Stocks/actions/runs/44649984595)
-- [Part 4.2 demo video (50 seconds)](https://github.com/emadzam/Stocks/raw/695d74081611942afa00e30c07da59a32e3114e5/part-4.2-demo.mp4)
+- [Submitted Part 3 source commit `4a10337`](https://github.com/emadzam/Stocks/commit/4a10337e82f28564322f13083072fa9fd200bc26)
+- [Application demo — full recording](https://github.com/emadzam/Stocks/raw/4a10337e82f28564322f13083072fa9fd200bc26/part-4.3-demo.mp4). The recording is 2 minutes 21 seconds, longer than the assignment's 30–60-second target.
+- [Automated checks for the submitted source](https://github.com/emadzam/Stocks/actions/runs/47235488812)
+- [Clean-checkout and release verification](https://github.com/emadzam/Stocks/blob/main/docs/part3-release.md)
+- [Part 3 checks and screenshots](https://github.com/emadzam/Stocks/blob/4a10337e82f28564322f13083072fa9fd200bc26/docs/part3-verification.md)
+- [Chat comparison checks](https://github.com/emadzam/Stocks/blob/4a10337e82f28564322f13083072fa9fd200bc26/docs/chat-verification.md)
+- [Chat/chart consistency checks](https://github.com/emadzam/Stocks/blob/4a10337e82f28564322f13083072fa9fd200bc26/docs/chat-panel-verification.md)
+- [Scanner checks](https://github.com/emadzam/Stocks/blob/4a10337e82f28564322f13083072fa9fd200bc26/docs/scanner-agent-verification.md)
+- [Session controls and activity log checks](https://github.com/emadzam/Stocks/blob/4a10337e82f28564322f13083072fa9fd200bc26/docs/session-verification.md)

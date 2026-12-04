@@ -227,3 +227,9 @@ Wrote report.md in plain first person using observed results, with real-provider
 ## Student recording review — December 3, 2026
 
 Reviewed Screen Recording 2026-12-03 191458.mp4 through sampled frames and timestamped audio transcription, including the ending. Sample mode and 1-minute candles are visible. The paper cycle reports that the completed bar was already processed (no fresh model call), and the saved BUY/SMA-none/skipped result and unchanged account are displayed and explained. The recording includes the WAIT rule question and a real English voice exchange correctly reporting 1,000 dollars cash/equity, zero shares and no gains. Voice language reconfirmation is complete. The full file is 141.44 seconds; the student asked to retain the full recording despite the assignment's shorter target. No video was edited or published. Updated report facts; process screencast and publication remain pending.
+
+## Part 3 release preparation
+
+Published source 4a10337e82f28564322f13083072fa9fd200bc26 and the student's full latest demo. Separate clean checkout passed all 24 Python tests and both chart/backtest and read-only review browser checks, with no key or prior database; its tracked files remain unchanged. Demo download returned HTTP 200. Updated report with exact source/video/evidence links. Student explicitly declined a separate process screencast. GitHub workflow is being checked before handoff. Details: docs/part3-release.md.
+
+Part 3 source GitHub Actions run 47235488812 completed successfully, including all Python and browser workflow steps. Final report and release notes now record the green source checks and published demo. No separate process screencast is included per the student's instruction.

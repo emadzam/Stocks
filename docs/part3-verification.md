@@ -63,11 +63,11 @@ The spoken balance reply correctly reports $1,000 cash/equity, zero shares and
 no realized or unrealized gains. Microphone narration and assistant audio are
 both captured.
 
-Still required: verify a clean checkout, supply the process screencast, publish
-the demo and finalize the first-person
-Part 3 report with the submitted commit and accessible video links. The existing
-root `report.md` is now the first-person Part 3 draft. The completed Part 2
-report is preserved in `docs/report-part2.md`. Final commit/video links remain
-explicitly pending; the draft does not claim the submission is complete.
+Release update: the clean checkout and all 24 tests passed; chart/backtest and
+review browser checks passed, and the source GitHub workflow is green. The demo
+is published and `report.md` links its exact source commit and accessible video.
+The completed Part 2 report is preserved in `docs/report-part2.md`. The student
+explicitly declined a separate process screencast. See `part3-release.md` for
+the final release evidence and the full recording's duration.
 
 Reference: [OpenAI WebRTC call API](https://developers.openai.com/api/reference/resources/realtime/subresources/calls/methods/create/).

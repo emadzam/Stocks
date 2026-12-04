@@ -41,6 +41,7 @@ jobs:
             sleep 1
           done
           node tests/chat_history.cjs
+          node tests/chat_panel.cjs
           kill "$chat_pid"
           wait "$chat_pid" || true
           python -m tests.chat_server > /tmp/stocks-chat-restart.log 2>&1 &
@@ -50,6 +51,16 @@ jobs:
             sleep 1
           done
           CHAT_TEST_PHASE=restart node tests/chat_history.cjs
+      - name: Part 3 paper trading and voice failure checks (mock provider)
+        run: |
+          python -m tests.part3_server > /tmp/stocks-part3.log 2>&1 &
+          part3_pid=$!
+          trap 'kill "$part3_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18778/api/health && break
+            sleep 1
+          done
+          node tests/part3.cjs
       - name: Recorded cutoff scan (synthetic evidence)
         env:
           MARKET_OFFLINE: '1'

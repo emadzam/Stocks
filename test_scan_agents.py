@@ -27,6 +27,14 @@ class ScannerTests(unittest.IsolatedAsyncioTestCase):
             ranked = eligible_captures(scan)
             self.assertEqual([capture["symbol"] for capture, _ in ranked], ["AAPL", "AMZN"])
             aapl = ranked[0][0]
+            accepted = Candidate(ticker='AAPL', capture_id=aapl['id'], observation='Rising complete bars.')
+            for bad_candidates in (
+                [accepted, accepted],
+                [Candidate(ticker='AAPL', capture_id='not-in-scan', observation='Invented ID.')],
+                [Candidate(ticker='AMZN', capture_id=ranked[1][0]['id'], observation='Second rank.'), accepted],
+            ):
+                with self.assertRaises(ValueError):
+                    validate_selection(scan, ScannerSelection(candidates=bad_candidates), 3)
             with self.assertRaises(ValueError):
                 validate_selection(scan, ScannerSelection(candidates=[
                     Candidate(ticker="MSFT", capture_id=aapl["id"], observation="Wrong ticker")]), 3)
@@ -34,6 +42,9 @@ class ScannerTests(unittest.IsolatedAsyncioTestCase):
                 validate_selection(scan, ScannerSelection(candidates=[
                     Candidate(ticker="AMZN", capture_id=ranked[1][0]["id"], observation="Too low for limit one")]), 1)
             self.assertEqual(original_snapshot(store, aapl["id"]).candles[-1].close, 101)
+            with patch.object(store, 'image', return_value=b'altered image'):
+                with self.assertRaisesRegex(ValueError, 'image hash'):
+                    original_snapshot(store, aapl['id'])
             runs = AgentRuns(market.db, store)
             run = runs.create(scan["id"], ScanOptions(limit=1))
             with (

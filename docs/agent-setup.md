@@ -1,5 +1,48 @@
 # Read-only chart agent setup
 
+## Recheck — December 3, 2026 (current environment)
+
+CHECK identified running backend PID 8020 using Python 3.12.14 at
+`C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1123-915-0_26.1123.915.0_x64__3k8sg7r9htsxt/dependencies/python/python.exe`,
+starting `-m uvicorn app:app --host 127.0.0.1 --port 8000`.
+The existing interpreter has equal `sys.prefix` and `sys.base_prefix`; it is
+not a new virtual environment. Both distributions and imported modules reside
+in `C:/Users/emadre/OneDrive/Desktop/stocks/.deps`, loaded by the backend's
+`site.addsitedir`. Checks set `PYTHONPATH` to that same directory.
+
+Commands actually used from the project root (the interpreter variable below
+abbreviates the same absolute executable used in each invocation):
+
+```powershell
+Get-Content AGENTS.md
+Get-Content requirements.txt
+Get-Content backend/__init__.py
+Get-Content docs/agent-setup.md
+Get-CimInstance Win32_Process -Filter "name='python.exe'" | Where-Object { $_.CommandLine -match 'uvicorn.*app:app' } | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json
+$backendPython = 'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1123-915-0_26.1123.915.0_x64__3k8sg7r9htsxt/dependencies/python/python.exe'
+$env:PYTHONPATH = (Join-Path (Get-Location) '.deps')
+& $backendPython -c "import backend,sys,importlib.metadata as m; print('Interpreter:',sys.executable); print('Python:',sys.version.split()[0]); print('Prefix:',sys.prefix); print('Base prefix:',sys.base_prefix); [print(n,m.version(n),m.distribution(n).locate_file('')) for n in ('openai','openai-agents','websockets')]; print('Agents requirements:',m.requires('openai-agents')); print('OpenAI Python:',m.metadata('openai').get('Requires-Python')); print('Agents Python:',m.metadata('openai-agents').get('Requires-Python'))"
+& $backendPython -m pip check
+& $backendPython -c "import backend; from openai import AsyncOpenAI; from agents import Agent,Runner,function_tool; import openai,agents; import importlib.metadata as m; print('Imports: AsyncOpenAI, Agent, Runner, function_tool OK'); print('openai='+m.version('openai')); print('openai-agents='+m.version('openai-agents')); print('openai module:',openai.__file__); print('agents module:',agents.__file__)"
+& $backendPython -m pip check
+```
+
+Observed: both packages require Python >=3.10, satisfied by 3.12.14. Agents
+requires `openai>=3.0.0,<4` and `websockets>=15,<17`; installed OpenAI 3.52.0
+and websockets 16.1.1 satisfy those constraints. Initial `pip check` returned
+`No broken requirements found.` with exit code 0.
+
+TAKE ACTION: installation skipped because both requested versions already match.
+`requirements.txt` already pins `openai-agents==0.24.0` and `openai==3.52.0`.
+No packages, dependency files or environments were changed.
+
+VERIFY: AsyncOpenAI, Agent, Runner and function_tool imported successfully.
+Printed versions: `openai=3.52.0`, `openai-agents=0.24.0`. The second `pip check`
+returned `No broken requirements found.` with exit code 0, identical to CHECK.
+Unresolved conflicts: none reported. No backend restart is needed for this
+verification-only setup. Only documentation was updated; no commit was made.
+The earlier setup history below describes the previous runtime.
+
 The backend uses Python 3.12.14 at
 `C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1117-835-0_26.1117.835.0_x64__3k8sg7r9htsxt/dependencies/python/python.exe`.
 Its project package directory is `.deps`, added through `PYTHONPATH`.

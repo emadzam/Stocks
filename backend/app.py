@@ -23,6 +23,8 @@ from .conversations import Conversations
 from .scans import CaptureImage, ScanRequest, ScanStore
 from .scan_agents import AgentRuns, ScanOptions
 from .cycle_sessions import CycleSessions, SessionOptions
+from .paper_bot import PaperBot
+from .voice import VoiceOffer, create_voice
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
@@ -77,6 +79,7 @@ async def lifespan(app):
     )
     app.state.agent_runs = AgentRuns(app.state.market.db, app.state.scans)
     app.state.cycle_sessions = CycleSessions(app.state.market.db, app.state.agent_runs)
+    app.state.paper_bot = PaperBot(app.state.market.db)
     task = None if os.environ.get("MARKET_OFFLINE") == "1" else asyncio.create_task(ingest(app))
     try:
         yield
@@ -100,6 +103,35 @@ def index():
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get('/api/paper-account')
+async def paper_account():
+    return app.state.paper_bot.state
+
+
+@app.post('/api/paper-cycle')
+async def paper_cycle(request: ChartSnapshot):
+    try:
+        return await app.state.paper_bot.cycle(request)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post('/api/paper-stop')
+async def paper_stop():
+    app.state.paper_bot.epoch += 1
+    return {'ok': True, 'message': 'No new cycle or order; an existing pending order remains saved.'}
+
+
+@app.post('/api/voice')
+async def voice(request: VoiceOffer):
+    try:
+        account = {k: app.state.paper_bot.state[k] for k in
+                   ('cash', 'shares', 'equity', 'realized', 'unrealized', 'source', 'last_time')}
+        return Response(await create_voice(request, account), media_type='application/sdp')
+    except Exception as exc:
+        return Response(json.dumps({'error': error_result(exc)}), status_code=502, media_type='application/json')
 
 
 @app.get("/api/scans/defaults")
@@ -217,7 +249,9 @@ def rules(topic: str = "all"):
 async def decision(request: ChartSnapshot):
     snapshot_id = ReviewContext(request).snapshot_id
     try:
-        return {"ok": True, "snapshot_id": snapshot_id, "decision": await assess_chart(request)}
+        state = app.state.paper_bot.state
+        account = {k: state[k] for k in ('cash', 'shares', 'equity', 'realized', 'unrealized', 'source', 'last_time')}
+        return {"ok": True, "snapshot_id": snapshot_id, "decision": await assess_chart(request, account=account)}
     except Exception as exc:
         return {"ok": False, "snapshot_id": snapshot_id, "error": error_result(exc)}
 
@@ -262,7 +296,11 @@ async def chat_message(conversation_id: uuid.UUID, request: ChatRequest):
         raise HTTPException(409, "This request is still in progress.")
     if existing is not False:
         return existing
-    result = await review_snapshot(request.snapshot, question=request.question, history=history)
+    state = app.state.paper_bot.state
+    account = {k: state[k] for k in ('cash', 'shares', 'equity', 'realized', 'unrealized',
+                                   'source', 'minutes', 'last_time', 'pending')}
+    account['recent_activity'] = state['activity'][-5:]
+    result = await review_snapshot(request.snapshot, question=request.question, history=history, account=account)
     store.finish(str(request.request_id), result)
     return result
 

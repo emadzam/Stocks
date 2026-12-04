@@ -74,6 +74,12 @@ const base = "http://127.0.0.1:18771";
       results.push(result);
       await page.getByRole("status").getByText("Response received.", {exact:true}).waitFor();
       await history.locator("article").last().screenshot({path:`docs/evidence/chat-0${index + 1}.png`});
+      if (result.current_assessment?.ok) {
+        const a=result.current_assessment;
+        const panel=page.getByLabel('Current chart decision');
+        await panel.getByText(`Choice ${a.decision.action} · Probability ${a.decision.probabilities[a.decision.action]}`,{exact:true}).waitFor();
+        assert.ok((await panel.innerText()).includes(a.symbol));
+      }
     }
     assert.deepEqual(results[0].tool_results.map(r => r.tool), ["read_workstation_rules"]);
     assert.match(results[0].explanation, /WAIT means remain in cash/);

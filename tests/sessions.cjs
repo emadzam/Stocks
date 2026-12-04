@@ -53,6 +53,17 @@ const base = "http://127.0.0.1:18774";
     assert.equal(complete.calls_started, 16);
     assert.equal(complete.assessments.length, 4);
 
+    await page.getByLabel('Session call limit', {exact:true}).fill('4');
+    const limited = await launch('Start');
+    await page.getByRole('status').getByText('Session: limit_reached', {exact:true}).waitFor();
+    const quota = await state(limited.id);
+    assert.equal(quota.calls_started, 4);
+    assert.equal(quota.cycles_started, 1);
+    assert.equal(quota.assessments.length, 1);
+    const quotaEvents = await (await page.request.get(base+'/api/sessions/'+limited.id+'/activity')).json();
+    assert.equal(quotaEvents.filter(row=>row.kind==='call_started'&&row.data.role==='decision_api').length,1);
+    await page.getByLabel('Session call limit', {exact:true}).fill('20');
+
     await page.getByLabel("Maximum cycles", {exact:true}).fill("5");
     const slow = await launch("Start");
     for (let attempt=0; attempt<100; attempt++) {
@@ -71,7 +82,7 @@ const base = "http://127.0.0.1:18774";
     assert.ok(late.some(row => row.kind==="late"));
     await page.getByLabel("Activity category", {exact:true}).selectOption("late");
     await page.getByRole("region", {name:"Recorded cutoff scan"}).screenshot({path:"docs/evidence/session-slow-stop.png"});
-    fs.writeFileSync("data/session-observed.json", JSON.stringify({once:first, cycles:complete, stopped:final, late}, null, 2));
+    fs.writeFileSync("data/session-observed.json", JSON.stringify({once:first, cycles:complete, limited:quota, stopped:final, late}, null, 2));
     console.log("Passed Run once, serial Start cycles, Decision API counting, repeated delivery, one completed assessment per candidate/cycle, and Stop with a late slow response.");
   } finally { await browser.close(); }
 })().catch(error => {console.error(error); process.exitCode=1;});

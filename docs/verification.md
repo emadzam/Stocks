@@ -178,3 +178,52 @@ sample is bundled for offline reproduction of the demonstrated 136-bar,
 61-fill result. The 50-second demo was encoded and its duration verified.
 Calculations, execution assumptions, limitations and screenshots are in
 `docs/part2-verification.md`.
+
+## Part 4.3 work in progress — December 3, 2026
+
+Added persistent AI/SMA paper execution, backend-only `.env` settings, account
+context for decisions/chat, and WebRTC voice controls. Four new backend tests and
+the mock-provider browser checks passed. Real OpenAI connectivity, Agents SDK
+chart assessment and paper decision/checked skip passed. A real model incorrectly
+claimed a crossover; the deterministic execution gate rejected it. Voice SDP
+negotiation and real two-way audio transport succeeded with a synthetic microphone;
+the voice response correctly stated $1,000 cash and zero shares. All 23 backend
+tests passed. Human speech/listening and final submission artifacts remain.
+See `docs/part3-verification.md` for observed results and explicit limitations.
+
+Real SDK chat passed the rule-tool and $1,000/zero-share grounding check. The
+student confirmed hearing voice replies, but reported Spanish. Voice now defaults
+explicitly to English; its request-binding/language test passed and the backend
+was restarted. Existing voice sessions must disconnect and reconnect.
+
+## SDK setup recheck — December 3, 2026
+
+Confirmed the running backend interpreter (PID 8020), Python 3.12.14 and existing .deps package directory. openai 3.52.0 and openai-agents 0.24.0 already match requirements.txt, so installation was skipped. AsyncOpenAI, Agent, Runner and function_tool imports succeeded. Both pip check runs returned No broken requirements found (exit 0). No unresolved conflicts, dependency changes or restart required. Exact commands and compatibility evidence are recorded in docs/agent-setup.md.
+
+## Read-only agent tool recheck — December 3, 2026
+
+Reused the existing Market chart reviewer, rule lookup and Decision function. Four targeted Python tests passed, and tests/review.cjs passed against the isolated no-key backend for browser PNG/candle binding and the actual missing-key error. Inspected registered strict schemas and the earlier successful real-provider result: both tools returned the same snapshot ID. No dependency change, new chat interface, new real provider call or restart was required. Details and tool descriptions are in docs/readonly-agent-verification.md.
+
+## Chat panel and current-chart binding — December 3, 2026
+
+Added explicit ambiguous-question clarification instructions and synchronized the current chart card, probability and PNG preview from the same successful tool result. Four targeted Python tests, JavaScript syntax, controlled browser failure/stale-ticker/stale-snapshot checks, and real-agent rule/ambiguous/assessment checks passed. Real AAPL assessment returned WAIT probability 0.4, matching the chat and chart display. No trading actions or dependency changes. Detailed results and the observed narrative limitation are in docs/chat-panel-verification.md.
+
+## Conversation comparison recheck — December 3, 2026
+
+Reused persistent same-ticker/mode comparison and cleared the chart card on New chat. Five targeted Python tests and the three-question UI test, refresh restoration, backend restart and New chat isolation passed with the explicit mock provider. Real recorded AAPL comparisons returned WAIT/0.5 at 22:31 UTC and SELL/0.7 at 22:33 UTC; previous result, tool output, both chart times and the current card matched. Saved screenshots and test harness limitations are recorded in docs/chat-verification.md. No dependency change or trading action.
+
+## Scanner/Decision defaults recheck — December 3, 2026
+
+Existing agents match the approved complete/non-stale rising-close condition, percentage-increase/ticker ranking, limit 3 and rules-before-assessment order. Both targeted Python tests passed, including new duplicate/out-of-scan/ranking/tampered-image checks. Running-interface selected WAIT (0.8) and empty-list scenarios passed with explicit synthetic evidence and a mocked provider; screenshots refreshed. No new real scanner provider call, dependency change or trading action. Details: docs/scanner-agent-verification.md.
+
+## Run once/Start/Stop session recheck — December 3, 2026
+
+Verified existing 60-second/5-cycle/20-call defaults including Decision API admissions. All four session unit tests passed, including the added Stop-during-interval check. Running-interface checks passed for one cycle, two serialized cycles, exact four-call quota, duplicate delivery suppression, slow Stop/late results, and scanner evidence/tool result log binding. One completed assessment per candidate/cycle was preserved. Tests use explicit synthetic evidence and a mocked provider; no live scanner session or package change. Results/screenshots: docs/session-verification.md.
+
+## Part 3 report draft
+
+Wrote report.md in plain first person using observed results, with real-provider and mocked checks distinguished. Preserved the Part 2 report in docs/report-part2.md. Clean-checkout verification, English voice reconfirmation, recordings and final published commit/evidence links remain explicitly pending. No commit or publication was performed for this writing request.
+
+## Student recording review — December 3, 2026
+
+Reviewed Screen Recording 2026-12-03 191458.mp4 through sampled frames and timestamped audio transcription, including the ending. Sample mode and 1-minute candles are visible. The paper cycle reports that the completed bar was already processed (no fresh model call), and the saved BUY/SMA-none/skipped result and unchanged account are displayed and explained. The recording includes the WAIT rule question and a real English voice exchange correctly reporting 1,000 dollars cash/equity, zero shares and no gains. Voice language reconfirmation is complete. The full file is 141.44 seconds; the student asked to retain the full recording despite the assignment's shorter target. No video was edited or published. Updated report facts; process screencast and publication remain pending.

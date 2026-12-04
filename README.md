@@ -55,6 +55,44 @@ browser scripts and the Python checks on pushes and pull requests.
 
 ## Read-only chart reviewer
 
+## Part 4.3 local configuration and paper bot
+
+Save `OPENAI_API_KEY=your-new-key` in the ignored root `.env` file. Backend startup
+loads only the OpenAI key/model settings; existing process settings take priority.
+Never commit this file. Restart the backend after changing it. No new dependency
+is required. The existing Python 3.12 environment and pinned SDK versions are reused.
+
+**AI-assisted simulated trading** uses the market chart above it. **Start paper bot**
+runs at most five sequential cycles, 60 seconds after each settles. Each new
+completed bar makes one Decision API request with no automatic retries; repeated
+bars make none. **Stop paper bot** prevents later cycles and invalidates in-flight
+decisions. A previously queued order stays saved for a later cycle.
+
+The backend combines completed SMA crossovers with validated model decisions:
+BUY requires an upward crossover and no position; SELL requires a downward
+crossover and shares. HOLD, WAIT, disagreement and invalid responses submit no
+new order. A queued order fills at the next available completed bar's open.
+This uses whole shares, zero fees/slippage and no real broker. Its independent
+$1,000 paper account, fills and decision activity persist in SQLite `paper_bot`.
+The account binds to its first data mode, interval and SMA windows. Refresh
+stops automatic cycles but retains the account. Backend restarts retain it too.
+
+**Live voice assistant** negotiates WebRTC through `/api/voice`. The API key
+stays on the backend; the browser sends/receives audio directly with OpenAI.
+The voice model receives numerical chart data, rules and account state frozen
+at connection time; the vision decision separately receives the actual chart PNG.
+Voice cannot execute trades. Disconnect stops microphone tracks and closes the
+peer connection. Connection timeout, microphone denial and provider failures are
+shown visibly. Sessions end after five minutes. Reconnect for fresh context.
+
+`python -m unittest -v` includes deterministic Part 3 tests. `node tests/part3.cjs`
+uses `python -m tests.part3_server` on port 18778 with a mocked provider. The
+`live_part3.cjs` and `live_voice.cjs` scripts require `RUN_LIVE_PART3=1`, make real
+paid calls, and are excluded from CI. The latter uses a synthetic microphone,
+so it does not substitute for a human speech/listening check.
+
+### Existing read-only reviewer
+
 The backend pins `openai==3.52.0` and `openai-agents==0.24.0`.
 The Agents SDK requires websockets below 17, so this project uses 16.1.1.
 Set a newly created `OPENAI_API_KEY` in the backend process environment and
@@ -85,6 +123,9 @@ browser's local storage as `stocks.conversation`. Messages, candle metadata,
 chart times and actual tool results are stored in `conversations` and
 `chat_turns` in the existing SQLite market database. PNG images are processed
 for the current request and are not saved in history.
+New chat also clears the prior conversation's visible assessment and PNG preview.
+Refreshing restores saved turns but does not reattach an old image or decision
+to the default chart. A fresh assessment updates the current-chart card.
 
 The next message includes the conversation ID. The backend loads its history,
 finds the latest successful chart assessment for the same symbol and data mode,

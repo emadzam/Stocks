@@ -2,6 +2,94 @@ const { createApp, ref, computed, onMounted, onUnmounted } = Vue;
 
 createApp({
   setup() {
+    const paperAccount = ref(null), paperStatus = ref(''), paperBusy = ref(false), paperRunning = ref(false);
+    const voiceStatus = ref('Disconnected'), voiceActive = ref(false), voiceTranscript = ref([]);
+    let paperTimer, paperCycles = 0, peer, microphone, voiceChannel, voiceAudio, voiceTimeout, voiceAbort, voiceLimit;
+    let voiceGeneration = 0;
+    async function loadPaper() {
+      const r = await fetch('/api/paper-account');
+      if (r.ok) paperAccount.value = await r.json();
+    }
+    async function paperCycle() {
+      if (paperBusy.value) return;
+      paperBusy.value = true;
+      paperStatus.value = 'Checking current chart with the Decision API…';
+      try {
+        const r = await fetch('/api/paper-cycle', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(captureSnapshot())});
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || 'Paper cycle failed.');
+        paperAccount.value = data.account;
+        paperStatus.value = data.duplicate ? 'This completed bar was already processed; no new model call.' :
+          data.stopped ? 'Stopped.' : data.result.error?.message || data.result.reason;
+        if (!data.ok) paperRunning.value = false;
+      } catch (e) {paperStatus.value = e.message; paperRunning.value = false;}
+      finally {
+        paperBusy.value = false;
+        if (paperRunning.value && ++paperCycles >= 5) {
+          paperRunning.value = false;
+          paperStatus.value += ' Five-cycle limit reached.';
+        }
+        if (paperRunning.value) paperTimer = setTimeout(paperCycle, 60000);
+      }
+    }
+    function startPaper() {paperCycles = 0; paperRunning.value = true; paperCycle();}
+    async function stopPaper() {
+      paperRunning.value = false; clearTimeout(paperTimer);
+      const r = await fetch('/api/paper-stop', {method:'POST'});
+      paperStatus.value = r.ok ? 'Stopped. Pending orders stay saved; in-flight decisions cannot queue new orders.' : 'Stop failed; retry.';
+    }
+    function stopVoice(message = 'Disconnected') {
+      voiceGeneration++;
+      voiceActive.value = false;
+      clearTimeout(voiceTimeout); clearTimeout(voiceLimit); voiceAbort?.abort();
+      voiceChannel?.close(); peer?.close(); microphone?.getTracks().forEach(t=>t.stop());
+      if (voiceAudio) voiceAudio.srcObject = null;
+      peer = microphone = voiceChannel = voiceAudio = null;
+      voiceActive.value = false; voiceStatus.value = message;
+    }
+    async function startVoice() {
+      if (voiceActive.value) return;
+      const generation = ++voiceGeneration;
+      voiceActive.value = true; voiceStatus.value = 'Requesting microphone…';
+      try {
+        const snapshot = captureSnapshot();
+        voiceTimeout = setTimeout(()=>stopVoice('Voice connection timed out. Retry.'), 45000);
+        const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+        if (generation !== voiceGeneration) {stream.getTracks().forEach(t=>t.stop()); return;}
+        microphone = stream;
+        peer = new RTCPeerConnection();
+        voiceAudio = new Audio(); voiceAudio.autoplay = true;
+        peer.ontrack = e => {voiceAudio.srcObject = e.streams[0]; voiceAudio.play().catch(()=>stopVoice('Audio playback blocked. Reconnect with a click.'));};
+        peer.onconnectionstatechange = () => {
+          if (!peer) return;
+          if (['failed','disconnected','closed'].includes(peer.connectionState)) stopVoice('Voice connection lost. Reconnect to continue.');
+        };
+        stream.getTracks().forEach(track=>peer.addTrack(track,stream));
+        voiceChannel = peer.createDataChannel('oai-events');
+        voiceChannel.onopen = () => {
+          clearTimeout(voiceTimeout);
+          voiceStatus.value = `Connected · chart captured ${snapshot.captured_at}. Speak now.`;
+          voiceLimit = setTimeout(()=>stopVoice('Five-minute voice session ended. Reconnect for fresh chart context.'),300000);
+        };
+        voiceChannel.onclose = () => {if (voiceActive.value) stopVoice('Voice session ended.');};
+        voiceChannel.onmessage = e => {
+          try {
+            const event = JSON.parse(e.data);
+            if (event.type === 'error') {stopVoice(event.error?.message || 'Voice service error.'); return;}
+            if (event.type === 'response.output_audio_transcript.done') {
+              voiceTranscript.value.push(event.transcript); voiceTranscript.value = voiceTranscript.value.slice(-20);
+            }
+          } catch (_) { /* Non-JSON transport events are ignored. */ }
+        };
+        await peer.setLocalDescription(await peer.createOffer());
+        voiceAbort = new AbortController();
+        const r = await fetch('/api/voice',{method:'POST',headers:{'Content-Type':'application/json'},
+          signal:voiceAbort.signal,body:JSON.stringify({sdp:peer.localDescription.sdp,snapshot})});
+        if (generation !== voiceGeneration) return;
+        if (!r.ok) {const data=await r.json(); throw new Error(data.error?.message || 'Voice provider unavailable.');}
+        await peer.setRemoteDescription({type:'answer',sdp:await r.text()});
+      } catch(e) {if (generation === voiceGeneration) stopVoice(e.message);}
+    }
     const chartElement = ref(null);
     const strategyChartElement = ref(null);
     const strategySource = ref("recorded");
@@ -66,6 +154,24 @@ createApp({
     const reviewBusy = ref(false);
     const reviewStatus = ref("");
     const reviewResult = ref(null);
+    const chartAssessment = ref(null);
+    const chartKey = snapshot => JSON.stringify([snapshot.symbol, snapshot.source, snapshot.minutes,
+      snapshot.short, snapshot.long, snapshot.candles]);
+    const currentChartKey = () => chartKey({symbol:'AAPL',source:mode.value,minutes:minutes.value,
+      short:shortWindow.value,long:longWindow.value,candles:candles.value.map(
+        ({time,open,high,low,close,volume,complete})=>({time,open,high,low,close,volume,complete}))});
+    const visibleAssessment = computed(()=>chartAssessment.value?.key === currentChartKey()
+      ? chartAssessment.value : null);
+    function bindAssessment(request, result, viewGeneration) {
+      const assessment = result.current_assessment;
+      if (!assessment?.ok) return false;
+      if (viewGeneration !== generation || chartKey(request) !== currentChartKey() ||
+          assessment.snapshot_id !== result.snapshot_id || assessment.symbol !== request.symbol ||
+          assessment.source !== request.source || assessment.chart_time !== request.candles.at(-1).time) return false;
+      chartAssessment.value = {key:chartKey(request),assessment,image:request.image};
+      reviewResult.value = result;
+      return true;
+    }
     const conversationId = ref(null);
     const chatTurns = ref([]);
     const chatQuestion = ref("");
@@ -309,6 +415,8 @@ createApp({
       localStorage.setItem("stocks.conversation", body.id);
       conversationId.value = body.id;
       chatTurns.value = [];
+      chartAssessment.value = null;
+      reviewResult.value = null;
       chatStatus.value = "New conversation started.";
     }
 
@@ -338,6 +446,7 @@ createApp({
       const question = chatQuestion.value.trim();
       try {
         const request = {request_id: crypto.randomUUID(), question, snapshot: captureSnapshot()};
+        const viewGeneration = generation;
         const response = await fetch(`/api/conversations/${conversationId.value}/messages`, {
           method: "POST", headers: {"Content-Type": "application/json"},
           body: JSON.stringify(request),
@@ -345,8 +454,11 @@ createApp({
         const result = await response.json();
         if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Chat request failed.");
         chatTurns.value.push({id: request.request_id, question, snapshot: request.snapshot, result});
+        const applied = bindAssessment(request.snapshot, result, viewGeneration);
         chatQuestion.value = "";
-        chatStatus.value = result.ok ? "Response received." : "Request returned an error. See the tool results.";
+        chatStatus.value = result.ok ? (result.current_assessment?.ok && !applied
+          ? 'Response saved for the earlier snapshot. Current chart unchanged.' : 'Response received.')
+          : "Request returned an error. See the tool results.";
       } catch (error) {
         chatStatus.value = error.message;
       } finally {
@@ -360,13 +472,17 @@ createApp({
       reviewStatus.value = "";
       try {
         const request = captureSnapshot();
+        const viewGeneration = generation;
         const response = await fetch("/api/chart-review", {
           method: "POST", headers: {"Content-Type": "application/json"},
           body: JSON.stringify(request),
         });
-        reviewResult.value = await response.json();
-        reviewStatus.value = response.ok && reviewResult.value.ok
-          ? "Assessment complete." : "Assessment returned an error. See details below.";
+        const result = await response.json();
+        const sameView = viewGeneration === generation && chartKey(request) === currentChartKey();
+        if (sameView) reviewResult.value = result;
+        bindAssessment(request,result,viewGeneration);
+        reviewStatus.value = !sameView ? 'Response belongs to an earlier snapshot. Current chart unchanged.'
+          : response.ok && result.ok ? "Assessment complete." : "Assessment returned an error. See details below.";
       } catch (error) {
         reviewStatus.value = error.message;
       } finally {
@@ -550,6 +666,7 @@ createApp({
     });
 
     onUnmounted(() => {
+      clearTimeout(paperTimer); stopVoice();
       const active = socket;
       socket = null;
       active?.close();
@@ -560,13 +677,16 @@ createApp({
       strategyChart?.remove();
     });
 
-    return { chartElement, mode, status, age, replayTime, candleLabel, volumeLabel,
+    onMounted(loadPaper);
+    return {paperAccount,paperStatus,paperBusy,paperRunning,paperCycle,startPaper,stopPaper,
+      voiceStatus,voiceActive,voiceTranscript,startVoice,stopVoice,
+      chartElement, mode, status, age, replayTime, candleLabel, volumeLabel,
       count, connect, source, receipt, utc, candles, selected, selectedTime,
       checkConnection, connectionResult, replayStart, replayEnd,
       minutes, draftMinutes, durationLabel, applyDuration,
       strategyChartElement, strategySource, shortWindow, longWindow, startingCash,
       strategyResult, strategyStatus, strategyBusy, runStrategy, money, fillFor,
-      reviewBusy, reviewStatus, reviewResult, assessSnapshot,
+      reviewBusy, reviewStatus, reviewResult, assessSnapshot, visibleAssessment,
       conversationId, chatTurns, chatQuestion, chatStatus, sendChat, startNewChat,
       scanTickers, scanCutoff, scanResult, scanBusy, scanLoading, scanStatus, createScan, saveScanImages,
       candidateLimit, agentsResult, agentsBusy, agentsStatus, runScanAgents, candidateFor,

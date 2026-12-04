@@ -1,5 +1,64 @@
 # Conversation comparison verification
 
+## December 3, 2026 recheck
+
+Reused the existing conversation store and latest-successful assessment lookup;
+no dependency change or duplicate comparison implementation was needed. New chat
+now also clears the old conversation's current-chart decision/image preview.
+Browser checks additionally assert that the shared chart card matches the new
+tool's returned choice and selected-choice probability.
+
+History lives in SQLite `conversations` and `chat_turns` (normally
+`data/market.sqlite3`). The browser stores only `stocks.conversation` in local
+storage. Each message carries that ID; the backend loads its turns and retrieves
+the latest successful tool assessment matching the snapshot ticker and mode.
+Its full result and chart time are passed separately alongside the last 20 turns.
+Failed assessments and other tickers/modes are excluded. Refresh reloads the ID
+and turns, while the chart resets to Sample and old PNGs are not restored.
+Restart retains completed history in the same database, marking unfinished
+requests interrupted. New chat generates a new ID; it does not delete old chats.
+
+### Checks and observed results
+
+- `python -m unittest test_conversations test_review_agent -v`: five tests passed,
+  including ticker/mode isolation, failed-result exclusion and database restart.
+- `node tests/chat_history.cjs`: all three exact requested questions passed in
+  one mocked-provider SDK conversation. Earlier BUY probabilities 0.7/0.1/0.2
+  changed to HOLD 0.2/0.1/0.7 after moving replay from 17:00 to 17:01 UTC. Both
+  times and the new chart card were verified. Refresh restored the three turns.
+- Restarted only `tests.chat_server` on the same SQLite database, then ran
+  `CHAT_TEST_PHASE=restart node tests/chat_history.cjs`. Saved turns reloaded;
+  New chat had no earlier assessment after requesting a new one. These fixtures
+  are synthetic and explicitly use mocked providers. Existing screenshots
+  `chat-01.png` through `chat-05-new-chat.png` were refreshed.
+- The same three questions were also run through the real SDK/vision provider
+  using actual recorded AAPL replay. The first question called only
+  `read_workstation_rules`. Questions 2 and 3 each called rules and assessment.
+  Question 2 returned WAIT at **2026-11-12T22:31:00Z** (1794522660), probabilities
+  buy 0.1/sell 0.1/hold 0.3/wait 0.5, with no earlier assessment.
+  After displaying a later replay snapshot, question 3 returned SELL at
+  **2026-11-12T22:33:00Z** (1794522780), probabilities
+  buy 0.05/sell 0.7/hold 0.1/wait 0.15. Its previous result exactly matched
+  question 2. The response identified both epoch chart times and the change
+  from WAIT to SELL; the comparison cards displayed the UTC times and full
+  returned probabilities. The current chart card updated to SELL/0.7.
+  No choice/probability mismatch was observed between tool, response and cards.
+
+Real evidence: `comparison-live-1.png`, `comparison-live-2.png`,
+`comparison-live-3.png` and `comparison-live-chart.png` under `docs/evidence`.
+The three real tool results were recovered from persisted SQLite into ignored
+`data/comparison-live.json` after a test harness issue: the script tried to fill
+the hidden replay form after refresh had reset the view to Sample. A separate
+earlier run also needed a selector fix when both choices were WAIT. These were
+test harness failures; the completed comparison and screenshots remained saved.
+The replay-form selector flow is corrected in `tests/live_comparison.cjs`.
+The optional follow-up real-provider New chat launch was declined and was not
+run. New chat isolation is verified through the running mocked-provider UI and
+the persistence tests; it is not claimed as a new real-provider observation.
+
+No dependency installation was required. No trade was submitted by these checks.
+The historical verification below describes the original November checks.
+
 Tested on November 19, 2026 using the running Vue/FastAPI interface, the real
 Agents SDK function-tool invocation path, a disposable SQLite database, and a
 mock provider. No real OpenAI request was made. The backend launch environment

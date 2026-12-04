@@ -1,6 +1,8 @@
 """Browser-test server with mock model transport; never contacts OpenAI."""
 import json
 import os
+import asyncio
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from backend import review_agent
@@ -23,6 +25,8 @@ async def fake_assessment(snapshot):
 
 async def fake_run(agent, input, context, **kwargs):
     prompt = json.loads(input)
+    if 'slow' in prompt['question'].lower():
+        await asyncio.sleep(1)
     output = []
     for tool in agent.tools:
         if tool.name == "request_chart_assessment" and "decision" not in prompt["question"].lower():
@@ -30,7 +34,13 @@ async def fake_run(agent, input, context, **kwargs):
         arguments = '{"topic":"all"}' if tool.name == "read_workstation_rules" else "{}"
         tool_context = ToolContext(context=context, tool_name=tool.name, tool_call_id=tool.name,
                                    tool_arguments=arguments, run_config=RunConfig(tracing_disabled=True))
-        result = json.loads(await tool.on_invoke_tool(tool_context, arguments))
+        if tool.name == 'request_chart_assessment' and 'failure' in prompt['question'].lower():
+            async def fail(*args,**kwargs):
+                raise RuntimeError('Mock provider unavailable for failure check.')
+            with patch('backend.review_agent.assess_chart',new=fail):
+                result = json.loads(await tool.on_invoke_tool(tool_context, arguments))
+        else:
+            result = json.loads(await tool.on_invoke_tool(tool_context, arguments))
         if tool.name == "read_workstation_rules":
             output.append("Mock provider: " + result["rules"]["execution"])
         else:

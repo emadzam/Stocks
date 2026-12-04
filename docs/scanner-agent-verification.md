@@ -6,6 +6,38 @@ ties; limit 3; rule reader before chart assessment; chart time, choice,
 probabilities, explanation and actual tool results displayed beside each chart.
 No additional dependency change was needed.
 
+## Recheck — December 3, 2026
+
+Reused the installed SDK, existing Scanner Agent and Decision Agent; did not
+duplicate the chart assistant logic. The previously approved defaults above
+remain in effect, with a candidate limit of 3 unless changed in the UI.
+
+Ran `python -m unittest test_scan_agents -v`: both tests passed. Expanded
+validation checks rejected duplicate candidate IDs, invented/out-of-scan IDs,
+incorrect ranking, ticker mismatch, lower-ranked selections outside the limit,
+and an altered saved image. Alphabetical tie ordering passed. The selected
+snapshot retained its saved numerical candle values. Rules ran before assessment.
+
+Seeded the isolated database with `python -m tests.scan_fixture` and started
+`python -m tests.scanner_server` on port 18774. The first browser attempt was
+before startup completed and returned connection refused. After startup,
+`node tests/scanner.cjs` passed: selected AAPL returned **WAIT**, probability
+**0.8**, with chart time **2026-11-12T17:01:00Z**, and actual rule/assessment
+outputs appeared beside its saved chart. A separate cutoff had no eligible
+captures and displayed **No candidates selected**, with no decision cards.
+Screenshots `scanner-selected-wait.png` and `scanner-no-candidates.png` were
+refreshed under `docs/evidence`.
+
+These are synthetic evidence and mocked model responses, explicitly labeled in
+the UI and fixture. They verify SDK tool wiring, coordinator validation and
+display binding; they are not real model-returned WAIT probabilities. The normal
+backend now has a working key, as documented in Part 3 verification. A real
+Scanner/Decision pipeline request was not made in this recheck; earlier real
+chat/vision tests do not substitute for that separate provider observation.
+No dependency change or trading action was needed. Only tests and verification
+notes changed for this request. The older provider-pending section below is
+historical and predates the configured backend key.
+
 ## Shared tools and backend checks
 
 Scanner Agent uses `read_saved_watchlist`, registered as an SDK function tool.

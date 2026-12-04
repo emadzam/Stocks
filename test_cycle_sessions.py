@@ -126,6 +126,27 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.final_output, "Mock SDK response")
         self.assertEqual(self.manager.state(state["id"])["calls_started"], 1)
 
+    async def test_stop_wakes_interval_without_starting_another_cycle(self):
+        with (
+            patch.dict('os.environ', {'OPENAI_API_KEY': 'test-only'}),
+            patch('backend.scan_agents.Runner.run', mock_run),
+            patch('backend.review_agent.assess_chart', mock_assess),
+            patch('agents.models.openai_provider.OpenAIProvider.get_model', lambda self, name: FakeModel()),
+        ):
+            state = self.manager.create(self.scan_id, SessionOptions(interval_seconds=60, maximum_cycles=5))
+            task = self.manager.tasks[state['id']]
+            async def waiting():
+                while self.manager.state(state['id'])['status'] != 'waiting':
+                    await asyncio.sleep(0.01)
+            await asyncio.wait_for(waiting(), timeout=5)
+            count = self.manager.state(state['id'])['calls_started']
+            self.manager.stop(state['id'])
+            await asyncio.wait_for(task, timeout=1)
+            final = self.manager.state(state['id'])
+            self.assertEqual(final['status'], 'stopped')
+            self.assertEqual(final['cycles_started'], 1)
+            self.assertEqual(final['calls_started'], count)
+
 
 if __name__ == "__main__":
     unittest.main()

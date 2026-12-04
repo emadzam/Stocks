@@ -154,6 +154,14 @@
       <button @click="assessSnapshot" :disabled="reviewBusy || !count">{{ reviewBusy ? 'Assessing…' : 'Capture and assess chart' }}</button>
       <p role="status">{{ reviewStatus }}</p>
       <pre v-if="reviewResult" class="review-result">{{ JSON.stringify(reviewResult, null, 2) }}</pre>
+      <div v-if="visibleAssessment" aria-label="Current chart decision">
+        <h3>Current chart decision</h3>
+        <p class="note">Latest successful assessment of this exact displayed data. A failed request does not replace it.</p>
+        <p>Ticker {{ visibleAssessment.assessment.symbol }} · Chart time (UTC) {{ utc(visibleAssessment.assessment.chart_time*1000) }}</p>
+        <p>Choice {{ visibleAssessment.assessment.decision.action }} · Probability {{ visibleAssessment.assessment.decision.probabilities?.[visibleAssessment.assessment.decision.action] ?? 'unavailable' }}</p>
+        <p>{{ visibleAssessment.assessment.decision.explanation }}</p>
+        <details><summary>Captured image</summary><img class="scan-image" :src="visibleAssessment.image" alt="Chart snapshot used for this decision"></details>
+      </div>
       <div class="panel-header"><h3>Chart chat</h3>
         <button @click="startNewChat" :disabled="reviewBusy">New chat</button>
       </div>
@@ -168,6 +176,7 @@
               <div v-for="(assessment, index) in [turn.result.previous_assessment, turn.result.current_assessment]" :key="index">
                 <template v-if="assessment">
                   <strong>{{ index === 0 ? 'Earlier assessment' : 'New assessment' }}</strong>
+                  <p>Ticker {{ assessment.symbol }}</p>
                   <p>Chart time (UTC) {{ utc(assessment.chart_time * 1000) }}</p>
                   <p>Choice {{ assessment.decision.action }}</p>
                   <p>Probabilities {{ assessment.decision.probabilities ? JSON.stringify(assessment.decision.probabilities) : 'unavailable' }}</p>
@@ -186,6 +195,34 @@
         <button :disabled="reviewBusy || !count || !conversationId">Send</button>
       </form>
       <p role="status">{{ chatStatus }}</p>
+    </section>
+    <section class="panel strategy" aria-label="AI paper trading">
+      <h2>AI-assisted simulated trading</h2>
+      <p>Uses the current market chart above. A matching AI choice and completed SMA crossover queues a simulated order. The next available completed bar supplies its opening fill. No real money or broker connection.</p>
+      <button @click="paperCycle" :disabled="paperBusy || paperRunning || !count">Assess and run one cycle</button>
+      <button @click="startPaper" :disabled="paperBusy || paperRunning || !count">Start paper bot</button>
+      <button @click="stopPaper">Stop paper bot</button>
+      <p role="status">{{ paperStatus }}</p>
+      <p class="note">Start checks once every 60 seconds after the prior cycle finishes, for at most five cycles. Each new completed bar uses one Decision API call. Refresh stops automatic cycles; the account and pending order remain in SQLite. Mode, interval and SMA windows bind on the first cycle. Sample data is synthetic.</p>
+      <template v-if="paperAccount">
+        <p>Cash {{ money(paperAccount.cash) }} · Shares {{ paperAccount.shares }} · Equity {{ money(paperAccount.equity) }} · Realized {{ money(paperAccount.realized) }} · Unrealized {{ money(paperAccount.unrealized) }}</p>
+        <p>Pending order: {{ paperAccount.pending ? JSON.stringify(paperAccount.pending) : 'none' }}</p>
+        <details><summary>Simulated orders and fills</summary><pre class="review-result">{{ JSON.stringify(paperAccount.fills, null, 2) }}</pre></details>
+        <article v-for="row in paperAccount.activity.slice().reverse()" :key="row.snapshot_id" class="chat-turn">
+          <p>Chart {{ utc(row.chart_time*1000) }} · SMA signal {{ row.signal ?? 'none' }} · {{ row.action }}</p>
+          <p v-if="row.decision">AI {{ row.decision.action }} · {{ row.decision.explanation }}</p>
+          <p>{{ row.reason }}</p>
+          <details><summary>Checked decision result</summary><pre class="review-result">{{ JSON.stringify(row, null, 2) }}</pre></details>
+        </article>
+      </template>
+    </section>
+    <section class="panel strategy" aria-label="Live voice assistant">
+      <h2>Live voice assistant</h2>
+      <p>Talk about a frozen copy of the current chart and simulated account. Audio goes to OpenAI. Voice is read-only; reconnect to update its chart context. Sessions end after five minutes.</p>
+      <button @click="startVoice" :disabled="voiceActive || !count">Connect voice</button>
+      <button @click="stopVoice('Disconnected')" :disabled="!voiceActive">Disconnect voice</button>
+      <p role="status">{{ voiceStatus }}</p>
+      <p v-for="(line,index) in voiceTranscript" :key="index">{{ line }}</p>
     </section>
     <section class="panel strategy" aria-label="SMA simulated trading">
       <h2>SMA strategy and simulated account</h2>

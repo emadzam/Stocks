@@ -4,6 +4,44 @@ The user approved 60 seconds between completed cycles, 5 maximum cycles and
 20 model requests per session, including Decision API requests. No dependency
 change was needed. Controls are Run once, Start and Stop.
 
+## December 3, 2026 recheck
+
+Reused the existing session coordinator and installed Agents SDK. The approved
+defaults remain 60 seconds after a settled cycle, 5 maximum cycles and 20
+admitted model requests per session, including Decision API calls. All controls,
+sequential execution, one completed assessment per candidate/cycle and activity
+categories were already implemented; no duplicate controller was introduced.
+
+`python -m unittest test_cycle_sessions -v`: all four tests passed. Added a check
+that Stop wakes an actual 60-second interval immediately (without sleeping for
+the interval), starts no second cycle and admits no extra calls. Existing checks
+covered exact quota admission, serialization, active-session exclusion, failed
+calls, a late slow response, duplicates and the real installed SDK Runner's
+model boundary using a fake Model.
+
+Restarted only the isolated test backend with `TEST_RESPONSE_DELAY=1` and
+`TEST_DUPLICATE_DELIVERY=1`, then ran `node tests/sessions.cjs`:
+
+| Running interface case | Observed result |
+| --- | --- |
+| Run once | 1 completed cycle, 8 admitted calls including 2 Decision API requests, 2 completed assessments, 2 duplicate deliveries logged |
+| Start with 2-cycle test maximum | 2 sequential cycles, 16 admitted calls, 4 completed assessments |
+| Start with a 4-call test quota | Exactly 4 calls, 1 cycle, status limit_reached; the final admitted Decision API result remained as 1 completed assessment and later narration was blocked |
+| Stop during a slow request | No further admissions after Stop, 1 started cycle, 0 completed assessments; settled response logged late |
+
+Scanner evidence and its corresponding assessment tool result were inspected
+in the read-only activity log by cycle/capture ID. Screenshots under `docs/evidence`
+were refreshed: `session-scanner-evidence.png`, `session-corresponding-result.png`,
+`session-duplicate-delivery.png`, and `session-slow-stop.png`. Full local observed
+states are saved in ignored `data/session-observed.json`.
+
+The shortened 0.05-second interval, 2-cycle maximum and 4-call quota were test
+settings only. These tests used synthetic saved evidence and a mocked provider,
+not real provider latency, billing or duplicate network delivery. The normal
+backend now has a configured key, but a real scanner session was not run in this
+recheck. No dependencies, trading actions or production defaults changed.
+Only tests and verification notes changed. Earlier observations follow.
+
 ## Implementation
 
 Each session repeats the chosen frozen cutoff scan. Cycles run sequentially,
